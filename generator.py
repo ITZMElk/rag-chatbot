@@ -7,10 +7,10 @@ response more grounded and easier to explain to a learner.
 
 from __future__ import annotations
 
-import os
+import re
 from typing import Sequence
 
-from config import GEMINI_MODEL_NAME
+from resources import get_gemini_model
 
 
 def build_prompt(query: str, context_chunks: Sequence[dict[str, object]]) -> str:
@@ -42,14 +42,7 @@ def generate_answer(query: str, context_chunks: Sequence[dict[str, object]]) -> 
         }
 
     try:
-        import google.generativeai as genai
-
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY is not set in the .env file.")
-
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel(model_name=GEMINI_MODEL_NAME)
+        model = get_gemini_model()
         prompt = build_prompt(query, context_chunks)
         response = model.generate_content(
             prompt,
@@ -63,3 +56,44 @@ def generate_answer(query: str, context_chunks: Sequence[dict[str, object]]) -> 
         }
     except Exception as exc:  # pragma: no cover - defensive UI handling
         raise RuntimeError(f"Gemini request failed: {exc}") from exc
+
+
+def generate_suggested_questions(
+    context_chunks: Sequence[dict[str, object]],
+) -> list[str]:
+    """Generate three questions grounded in the supplied document chunks."""
+    if not context_chunks:
+        raise ValueError("At least one document chunk is required.")
+
+    context_block = "\n\n".join(
+        f"Page {chunk['page']}:\n{chunk['content']}"
+        for chunk in context_chunks[:3]
+    )
+    prompt = (
+        "Write exactly three useful questions that can be answered from the "
+        "document excerpts below. Return one question per line, each ending in "
+        "a question mark. Do not include headings, numbering, answers, or "
+        "questions that require information outside the excerpts.\n\n"
+        f"Document excerpts:\n{context_block}"
+    )
+
+    try:
+        response = get_gemini_model().generate_content(
+            prompt,
+            generation_config={"temperature": 0.4, "max_output_tokens": 180},
+        )
+        response_text = getattr(response, "text", None)
+        if not response_text:
+            raise ValueError("Gemini returned no suggested questions.")
+
+        questions = []
+        for line in response_text.splitlines():
+            question = re.sub(r"^\s*(?:\d+[.)]\s*|[-*]\s*)", "", line).strip()
+            question = question.strip('"')
+            if question.endswith("?") and question not in questions:
+                questions.append(question)
+        if len(questions) < 3:
+            raise ValueError("Gemini did not return three question lines.")
+        return questions[:3]
+    except Exception as exc:
+        raise RuntimeError(f"Suggested-question generation failed: {exc}") from exc

@@ -8,32 +8,32 @@ from memory alone.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from collections.abc import Sequence
 
-import chromadb
-from sentence_transformers import SentenceTransformer
-
-from config import CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL_NAME, SIMILARITY_THRESHOLD, TOP_K
+from config import COLLECTION_NAME, SIMILARITY_THRESHOLD, TOP_K
+from resources import get_chroma_client, get_embedding_model
 
 
-@lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
-    """Reuse a single embedding model for both ingestion and retrieval."""
-    return SentenceTransformer(EMBEDDING_MODEL_NAME)
-
-
-def get_collection():
+def get_collection(collection_name: str = COLLECTION_NAME):
     """Return the persistent Chroma collection used for retrieval."""
-    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-    return client.get_or_create_collection(
-        name=COLLECTION_NAME,
+    return get_chroma_client().get_or_create_collection(
+        name=collection_name,
         metadata={"hnsw:space": "cosine"},
     )
 
 
-def retrieve_context(query: str, top_k: int = TOP_K, similarity_threshold: float = SIMILARITY_THRESHOLD) -> list[dict[str, object]]:
+def retrieve_context(
+    query: str,
+    top_k: int = TOP_K,
+    similarity_threshold: float = SIMILARITY_THRESHOLD,
+    collection_name: str = COLLECTION_NAME,
+    source_filter: Sequence[str] | None = None,
+) -> list[dict[str, object]]:
     """Embed a query and return the best matching chunks with their metadata."""
-    collection = get_collection()
+    if source_filter is not None and not source_filter:
+        return []
+
+    collection = get_collection(collection_name)
     if collection.count() == 0:
         return []
 
@@ -43,6 +43,11 @@ def retrieve_context(query: str, top_k: int = TOP_K, similarity_threshold: float
         query_embeddings=[query_embedding],
         n_results=top_k,
         include=["documents", "metadatas", "distances"],
+        where=(
+            {"source": {"$in": list(source_filter)}}
+            if source_filter is not None
+            else None
+        ),
     )
 
     documents = results.get("documents", [[]])[0] or []

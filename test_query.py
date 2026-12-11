@@ -7,8 +7,39 @@ Usage:
     python test_query.py
 """
 
-from generator import generate_answer
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from config import COLLECTION_NAME
+from generator import generate_answer, generate_suggested_questions
+from ingest import get_indexed_documents
 from retriever import retrieve_context
+
+
+class SuggestedQuestionsTests(unittest.TestCase):
+    def test_questions_are_generated_from_first_three_chunks(self) -> None:
+        model = Mock()
+        model.generate_content.return_value = SimpleNamespace(
+            text=(
+                "1. What is the central finding?\n"
+                "2. Which evidence supports it?\n"
+                "3. What limitation is discussed?"
+            )
+        )
+        chunks = [
+            {"page": index, "content": f"excerpt {index}"}
+            for index in range(1, 5)
+        ]
+
+        with patch("generator.get_gemini_model", return_value=model):
+            questions = generate_suggested_questions(chunks)
+
+        self.assertEqual(len(questions), 3)
+        prompt = model.generate_content.call_args.args[0]
+        self.assertIn("excerpt 1", prompt)
+        self.assertIn("excerpt 3", prompt)
+        self.assertNotIn("excerpt 4", prompt)
 
 
 def main() -> None:
@@ -16,7 +47,11 @@ def main() -> None:
     question = "What experience does the candidate have in machine learning and software engineering?"
 
     print(f"Query: {question}\n")
-    results = retrieve_context(question)
+    results = retrieve_context(
+        question,
+        collection_name=COLLECTION_NAME,
+        source_filter=get_indexed_documents(COLLECTION_NAME),
+    )
 
     if not results:
         print("No relevant chunks were retrieved.")

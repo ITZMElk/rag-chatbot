@@ -1,54 +1,40 @@
-# 🧠 Domain Knowledge Assistant — RAG Chatbot
+# Domain Knowledge Assistant
 
-A Retrieval-Augmented Generation (RAG) chatbot that answers questions strictly from your own PDF documents, with source citations and a visible confidence score for every answer.
-
-Built to solve a real problem with LLM chatbots: **hallucination**. This system only answers when it can find relevant supporting text in your documents — and tells you honestly when it can't.
-
-![Python](https://img.shields.io/badge/Python-3.13-blue)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.38-red)
-![ChromaDB](https://img.shields.io/badge/ChromaDB-vector%20store-green)
-![Gemini](https://img.shields.io/badge/Gemini-3.1--flash--lite-purple)
+A Streamlit RAG chatbot that answers questions from uploaded PDFs, shows its sources and similarity scores, and declines to answer when retrieval finds no sufficiently relevant context.
 
 **[Live Demo](https://itzmelk-rag-chatbot-app-p9nqez.streamlit.app)**
 
-## Why this project
-
-Most "chat with your PDF" demos skip the hard part: knowing when *not* to answer. This project treats grounding as a first-class feature, not an afterthought — every response ships with a visible confidence score, and the system explicitly declines to answer rather than guess when retrieval quality is too low.
-
 ## Features
 
-- 📄 **Multi-PDF ingestion** — upload and index multiple documents into a persistent local vector store
-- 🔍 **Semantic retrieval** — sentence-transformer embeddings + ChromaDB similarity search
-- 🤖 **Grounded generation** — Gemini answers using only retrieved context, with an explicit instruction not to fabricate
-- 📊 **Grounding confidence meter** — every answer shows a visual, color-coded confidence score (green/amber/red) based on the actual top similarity score
-- 📎 **Source citations** — every answer links back to the exact document, page, and chunk it came from, with an expandable preview
-- 🚫 **Honest fallback** — if no chunk clears the similarity threshold, the system says so instead of hallucinating an answer
+- Session-specific Chroma collections; documents from one app session are not included in another session's retrieval.
+- Automatic PDF indexing on upload, with progress shown in Streamlit.
+- Page-aware chunk metadata and a library showing page and chunk counts.
+- Include or exclude individual library documents from retrieval, or delete them from the collection.
+- Grounded Gemini answers with a green, amber, or red confidence badge and an expandable source list containing document, page, similarity, and snippet.
+- No Gemini request when no retrieved chunk meets the similarity threshold; the app displays a fallback instead.
+- Suggested questions after indexing, a clear-chat control, and an empty state that reflects whether the collection contains documents.
+- A main-area uploader when the current session has no indexed documents, including on mobile layouts where the sidebar may be hidden.
 
-## Architecture
+Each session uses its own Chroma collection under `chroma_db/`. Documents are stored in that local persistent database until deleted; the session-specific collection keeps retrieval isolated.
 
-```mermaid
-flowchart LR
-    A[PDF Upload] --> B[Chunking<br/>500 tokens, 50 overlap]
-    B --> C[Embedding<br/>all-MiniLM-L6-v2]
-    C --> D[(ChromaDB<br/>Vector Store)]
-    
-    E[User Question] --> F[Query Embedding]
-    F --> D
-    D --> G{Similarity ≥<br/>threshold?}
-    G -->|No| H[Return: no relevant<br/>context found]
-    G -->|Yes| I[Top-k Retrieved Chunks]
-    I --> J[Gemini 3.1 Flash-Lite<br/>grounded generation]
-    J --> K[Answer + Sources +<br/>Confidence Score]
-```
+## Run locally
 
-## How RAG works here
+1. Create and activate a Python virtual environment.
+2. Install dependencies:
 
-1. **Ingestion** — PDFs are parsed page-by-page, split into ~500-token chunks with 50-token overlap (so context isn't lost at chunk boundaries), and embedded using a
-2.## Screenshots
+   ```powershell
+   pip install -r requirements.txt
+   ```
 
-### Dashboard with stats and grounding-aware chat
-![Homepage](screenshots/homepage.png)
+3. Configure `GEMINI_API_KEY` in your environment or `.env` file.
+4. Start Streamlit:
 
-### Grounded answer with source citations and confidence score
-![Chatbot](screenshots/chatbot.png)local sentence-transformer models folder.
-- The app uses a local embedding model, so it can run without paying for API-based embeddings.
+   ```powershell
+   python -m streamlit run app.py
+   ```
+
+## Retrieval behavior
+
+PDF text is extracted page by page, split into roughly 800-character chunks with 150-character overlap, embedded with the local `all-MiniLM-L6-v2` model, and stored in Chroma. The default minimum similarity is `0.15` (`SIMILARITY_THRESHOLD` can override it). Only chunks at or above the threshold are passed to Gemini.
+
+To re-index documents stored before the current chunking settings, delete them from the Library, clear all files from the uploader, then upload the PDFs again. Existing collection entries are not automatically replaced by files with the same name.

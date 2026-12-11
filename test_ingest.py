@@ -10,8 +10,23 @@ Usage:
 """
 
 from pathlib import Path
+import unittest
 
-from ingest import ingest_pdfs
+from config import COLLECTION_NAME
+from ingest import chunk_text, ingest_pdfs
+
+
+class ChunkTextTests(unittest.TestCase):
+    def test_chunks_use_character_size_and_overlap(self) -> None:
+        text = " ".join(f"word{index:04d}" for index in range(250))
+        chunks = chunk_text(text, chunk_size=800, overlap=150)
+
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk) <= 800 for chunk in chunks))
+        next_start = text.find(chunks[1])
+        overlap_size = len(chunks[0]) - next_start
+        self.assertGreaterEqual(overlap_size, 130)
+        self.assertLessEqual(overlap_size, 160)
 
 
 def main() -> None:
@@ -26,7 +41,7 @@ def main() -> None:
 
     sample_pdf = pdf_files[0]
     print(f"Ingesting: {sample_pdf.name}")
-    result = ingest_pdfs([sample_pdf])
+    result = ingest_pdfs([sample_pdf], collection_name=COLLECTION_NAME)
 
     print("Ingestion result:")
     print(f"- ingested: {result.get('ingested', [])}")
@@ -36,14 +51,14 @@ def main() -> None:
     # Re-read the collection directly to inspect the stored metadata.
     from ingest import get_collection
 
-    collection = get_collection()
+    collection = get_collection(COLLECTION_NAME)
     stored = collection.get(include=["documents", "metadatas"])
     documents = stored.get("documents") or []
     metadatas = stored.get("metadatas") or []
 
     print("\nStored chunks:")
     for index, (document, metadata) in enumerate(zip(documents, metadatas), start=1):
-        print(f"{index}. length={len(document.split())} words")
+        print(f"{index}. length={len(document)} characters")
         print(f"   metadata={metadata}")
 
 
